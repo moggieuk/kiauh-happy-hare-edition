@@ -37,6 +37,7 @@ class FakeInstance:
 @pytest.fixture
 def patch_install_deps(monkeypatch: pytest.MonkeyPatch) -> Dict[str, List[Any]]:
     calls: Dict[str, List[Any]] = {
+        "dependencies": [],
         "download_client": [],
         "enable_remotemode": [],
         "backup_printer": [],
@@ -51,7 +52,10 @@ def patch_install_deps(monkeypatch: pytest.MonkeyPatch) -> Dict[str, List[Any]]:
     }
     module = "components.webui_client.services.web_client_setup_service"
     monkeypatch.setattr(f"{module}.get_instances", lambda model: [])
-    monkeypatch.setattr(f"{module}.check_install_dependencies", lambda packages: None)
+    monkeypatch.setattr(
+        f"{module}.check_install_dependencies",
+        lambda packages: calls["dependencies"].append(packages),
+    )
     monkeypatch.setattr(
         f"{module}._download_client",
         lambda client: calls["download_client"].append(client.name),
@@ -142,6 +146,7 @@ class TestInstallClient:
         client.client_config.config_dir = tmp_path / f"{name}-config"
 
         assert WebClientSetupService(name, edition=client).install(port=port)
+        assert patch_install_deps["dependencies"] == [{"nginx"}]
         assert not patch_install_deps["install_client_config"]
         assert patch_install_deps["create_nginx_cfg"][0]["PORT"] == port
 
