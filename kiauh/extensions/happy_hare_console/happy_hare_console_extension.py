@@ -19,6 +19,7 @@ from core.constants import NGINX_SITES_AVAILABLE
 from core.logger import Logger
 from extensions.base_extension import BaseExtension
 from extensions.nginx_site import NginxSite, disable_default_site, has_default_site
+from utils.common import check_install_dependencies
 from utils.git_utils import GitException, git_clone_wrapper
 from utils.input_utils import get_confirm, get_number_input
 from utils.instance_utils import get_instances
@@ -68,6 +69,8 @@ class HappyHareConsoleExtension(NginxSite, BaseExtension):
                 if port is None:
                     return
                 options.extend(["-p", str(port)])
+                # Installing nginx can enable a default site on port 80.
+                check_install_dependencies({"nginx"})
 
             # Keep source separate from the web root managed by Moonraker.
             # The installer prints the actual site URL, including any port fallback.
