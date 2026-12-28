@@ -116,9 +116,9 @@ def get_current_client_config() -> str:
         return str(Color.apply(mainsail.client_config.display_name, Color.CYAN))
 
 
-def enable_mainsail_remotemode() -> None:
+def enable_mainsail_remotemode(config_file: Path | None = None) -> None:
     Logger.print_status("Enable Mainsails remote mode ...")
-    c_json = MainsailData().client_dir.joinpath("config.json")
+    c_json = config_file or MainsailData().client_dir.joinpath("config.json")
     with open(c_json, "r") as f:
         config_data = json.load(f)
 
@@ -344,6 +344,7 @@ def create_nginx_cfg(
     display_name: str,
     cfg_name: str,
     template_src: Path,
+    remove_default: bool = True,
     **kwargs,
 ) -> None:
     from utils.sys_utils import set_nginx_permissions
@@ -353,7 +354,8 @@ def create_nginx_cfg(
 
         source = NGINX_SITES_AVAILABLE.joinpath(cfg_name)
         target = NGINX_SITES_ENABLED.joinpath(cfg_name)
-        remove_with_sudo(Path("/etc/nginx/sites-enabled/default"))
+        if remove_default:
+            remove_with_sudo(Path("/etc/nginx/sites-enabled/default"))
         generate_nginx_cfg_from_template(cfg_name, template_src=template_src, **kwargs)
         create_symlink(source, target, True)
         set_nginx_permissions()

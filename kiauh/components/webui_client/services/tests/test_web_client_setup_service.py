@@ -58,7 +58,7 @@ def patch_install_deps(monkeypatch: pytest.MonkeyPatch) -> Dict[str, List[Any]]:
     )
     monkeypatch.setattr(
         f"{module}.enable_mainsail_remotemode",
-        lambda: calls["enable_remotemode"].append(True),
+        lambda path: calls["enable_remotemode"].append(True),
     )
 
     class FakeBackup:
