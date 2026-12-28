@@ -126,6 +126,25 @@ class TestWebClientSetupServiceConstruction:
 
 
 class TestInstallClient:
+    @pytest.mark.parametrize("name,port", [("mainsail", 82), ("fluidd", 83)])
+    def test_edition_skips_macro_prompt_and_download(
+        self, name, port, client, patch_install_deps, monkeypatch, tmp_path
+    ) -> None:
+        module = "components.webui_client.services.web_client_setup_service"
+        monkeypatch.setattr(f"{module}.get_instances", lambda model: [FakeInstance()])
+        for method in ("print_install_client_config_dialog", "get_confirm"):
+            monkeypatch.setattr(
+                f"{module}.{method}",
+                lambda *a, **kw: pytest.fail("Unexpected macro prompt"),
+            )
+        client.name = f"{name}-happy-hare-edition"
+        client.client = WebClientType(name)
+        client.client_config.config_dir = tmp_path / f"{name}-config"
+
+        assert WebClientSetupService(name, edition=client).install(port=port)
+        assert not patch_install_deps["install_client_config"]
+        assert patch_install_deps["create_nginx_cfg"][0]["PORT"] == port
+
     def test_interactive_install_runs_all_steps(
         self, bind_client, patch_install_deps, monkeypatch
     ) -> None:

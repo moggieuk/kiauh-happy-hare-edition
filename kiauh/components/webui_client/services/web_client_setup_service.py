@@ -60,6 +60,7 @@ class WebClientSetupService:
             raise ValueError(f"Unknown web client: {name}")
         self.name = name
         self.client: BaseWebClient = edition or self.CLIENTS[name]()
+        self._offer_client_config = edition is None
         self.settings = KiauhSettings()
 
     def install(
@@ -100,7 +101,8 @@ class WebClientSetupService:
         install_cfg = False
         client_config = self.client.client_config
         if (
-            kl_instances
+            self._offer_client_config
+            and kl_instances
             and not client_config.config_dir.exists()
             and not detect_client_cfg_conflict(self.client)
         ):
