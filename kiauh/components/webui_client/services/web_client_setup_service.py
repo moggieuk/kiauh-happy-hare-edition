@@ -35,7 +35,7 @@ from components.webui_client.client_utils import (
 from components.webui_client.services.web_client_config_setup_service import (
     WebClientConfigSetupService,
 )
-from core.constants import NGINX_SITES_AVAILABLE, NGINX_SITES_ENABLED
+from core.constants import NGINX_CONFD, NGINX_SITES_AVAILABLE, NGINX_SITES_ENABLED
 from core.instance_manager.instance_manager import InstanceManager
 from core.logger import DialogType, Logger
 from core.services.backup_service import BackupService
@@ -55,11 +55,11 @@ class WebClientSetupService:
 
     CLIENTS = CLIENTS
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, *, edition: BaseWebClient | None = None) -> None:
         if name not in self.CLIENTS:
             raise ValueError(f"Unknown web client: {name}")
         self.name = name
-        self.client: BaseWebClient = self.CLIENTS[name]()
+        self.client: BaseWebClient = edition or self.CLIENTS[name]()
         self.settings = KiauhSettings()
 
     def install(
@@ -111,20 +111,19 @@ class WebClientSetupService:
             else:
                 install_cfg = bool(install_client_cfg)
 
-        default_port: int = int(self.settings.get(self.client.name, "port"))
         if port is not None:
             resolved_port = port
         elif interactive and not reinstall:
             resolved_port = get_client_port_selection(self.client, self.settings)
         else:
-            resolved_port = default_port
+            resolved_port = int(self.settings.get(self.name, "port"))
 
         check_install_dependencies({"nginx"})
 
         try:
             _download_client(self.client)
             if enable_remotemode and self.client.client == WebClientType.MAINSAIL:
-                enable_mainsail_remotemode()
+                enable_mainsail_remotemode(self.client.config_file)
 
             BackupService().backup_printer_config_dir()
             add_config_section(
@@ -145,12 +144,21 @@ class WebClientSetupService:
                     cfg_backup=False, interactive=interactive
                 )
 
-            copy_upstream_nginx_cfg()
-            copy_common_vars_nginx_cfg()
+            if (
+                self.name == self.client.name
+                or not (NGINX_CONFD / "upstreams.conf").exists()
+            ):
+                copy_upstream_nginx_cfg()
+            if (
+                self.name == self.client.name
+                or not (NGINX_CONFD / "common_vars.conf").exists()
+            ):
+                copy_common_vars_nginx_cfg()
             create_nginx_cfg(
                 display_name=self.client.display_name,
                 cfg_name=self.client.name,
                 template_src=MODULE_PATH.joinpath("assets/nginx_cfg"),
+                remove_default=self.name == self.client.name,
                 PORT=resolved_port,
                 ROOT_DIR=self.client.client_dir,
                 NAME=self.client.name,

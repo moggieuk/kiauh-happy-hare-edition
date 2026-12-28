@@ -1,0 +1,13 @@
+{
+    "metadata": {
+        "index": 19,
+        "module": "edition",
+        "maintained_by": "moggieuk",
+        "display_name": "Mainsail Happy Hare Edition",
+        "description": [
+            "Install alongside standard Mainsail on a separate nginx port (default 82). Use Moonraker to update this edition."
+        ],
+        "repo": "https://github.com/moggieuk/mainsail-happy-hare-edition",
+        "updates": false
+    }
+}
