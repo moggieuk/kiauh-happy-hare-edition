@@ -39,6 +39,7 @@ def extension(monkeypatch, tmp_path):
             )
         )
     monkeypatch.setattr(console, "get_instances", lambda cls: printers)
+    monkeypatch.setattr(console, "check_install_dependencies", Mock())
     monkeypatch.setattr(console, "git_clone_wrapper", Mock())
     monkeypatch.setattr(console, "run", Mock())
     return ext, printers
@@ -62,6 +63,7 @@ def test_remove_registered_printer(extension, monkeypatch):
     monkeypatch.setattr(console, "get_confirm", lambda *a, **kw: True)
     ext.remove_extension()
     args, kwargs = console.run.call_args
+    console.check_install_dependencies.assert_not_called()
     assert "-u" in args[0]
     assert kwargs["env"]["MOONRAKER_SERVICE"] == "moonraker-1"
 
@@ -72,6 +74,7 @@ def test_cancel_before_download(extension, monkeypatch):
     monkeypatch.setattr(console, "get_confirm", lambda *a, **kw: False)
     ext.install_extension()
     ext.remove_extension()
+    console.check_install_dependencies.assert_not_called()
     console.git_clone_wrapper.assert_not_called()
     console.run.assert_not_called()
 
@@ -80,6 +83,7 @@ def test_missing_moonraker(extension):
     ext, printers = extension
     printers.clear()
     ext.install_extension()
+    console.check_install_dependencies.assert_not_called()
     console.git_clone_wrapper.assert_not_called()
 
 
@@ -119,6 +123,7 @@ def test_cancel_or_unchanged_port_skips_installer(
     ext.site.write_text("listen 8090;")
     monkeypatch.setattr(ext, "select_port", lambda current: port)
     ext.change_listen_port()
+    console.check_install_dependencies.assert_not_called()
     console.git_clone_wrapper.assert_not_called()
     console.run.assert_not_called()
 
@@ -129,8 +134,16 @@ def test_console_default_site(extension, monkeypatch, tmp_path, action):
     printers[0].cfg_file.write_text(console.UPDATE_SECTION)
     ext.site = tmp_path / "console"
     default = nginx_site.NGINX_SITES_ENABLED / "default"
-    default.parent.mkdir()
-    default.write_text("listen 80;")
+
+    def install_nginx(packages):
+        assert packages == {"nginx"}
+        default.parent.mkdir()
+        default.write_text("listen 80;")
+
+    if action == "reconfigure":
+        install_nginx({"nginx"})
+    else:
+        console.check_install_dependencies.side_effect = install_nginx
     monkeypatch.setattr("builtins.input", lambda _: "80")
     monkeypatch.setattr(console, "get_confirm", Mock(return_value=action != "cancel"))
 
@@ -152,5 +165,21 @@ def test_console_default_site(extension, monkeypatch, tmp_path, action):
         ext.change_listen_port()
     else:
         ext.install_extension()
+    if action == "reconfigure":
+        console.check_install_dependencies.assert_not_called()
+    else:
+        console.check_install_dependencies.assert_called_once_with({"nginx"})
     assert default.exists() == (action == "cancel")
     assert console.run.call_count == (0 if action == "cancel" else 1)
+
+
+def test_nginx_install_failure_stops_console_setup(extension, monkeypatch):
+    ext, printers = extension
+    printers.pop()
+    monkeypatch.setattr(ext, "select_port", lambda current: 8090)
+    console.check_install_dependencies.side_effect = console.CalledProcessError(
+        1, "apt-get"
+    )
+    ext.install_extension()
+    console.git_clone_wrapper.assert_not_called()
+    console.run.assert_not_called()
