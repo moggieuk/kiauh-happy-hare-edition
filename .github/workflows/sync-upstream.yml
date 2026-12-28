@@ -1,0 +1,54 @@
+name: Sync upstream KIAUH
+
+on:
+  schedule:
+    - cron: '17 3 * * 1' # Mondays at 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream-kiauh
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'moggieuk/kiauh-happy-hare-edition' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check upstream and open or refresh the sync PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=sync/kiauh-upstream
+          # Fetch history only. Never check out or execute upstream code here.
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git remote add upstream https://github.com/dw-0/kiauh.git
+          gh auth setup-git --hostname github.com
+          git fetch --no-tags origin master
+          git fetch --no-tags upstream master
+
+          count=$(git rev-list --count origin/master..upstream/master)
+          if (( count == 0 )) || git diff --quiet origin/master...upstream/master; then
+            echo "No new changes on dw-0/kiauh master." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # A normal push fast-forwards the mirror, preserving the original commits.
+          # If someone changed the branch separately, fail instead of overwriting it.
+          git push origin "refs/remotes/upstream/master:refs/heads/$branch"
+          url=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --base master \
+            --head "$branch" --json url,headRepositoryOwner \
+            --jq '.[] | select(.headRepositoryOwner.login == "moggieuk") | .url')
+          if [[ -z "$url" ]]; then
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base master --head "$branch" \
+              --title "Sync upstream KIAUH master" \
+              --body "Bring in changes from [dw-0/kiauh](https://github.com/dw-0/kiauh/tree/master). This branch tracks upstream and refreshes on each sync. Review the changes and test the Happy Hare extensions before merging. Use **Create a merge commit** to preserve upstream history.")
+          fi
+          echo "$count upstream commits for review in $url" >> "$GITHUB_STEP_SUMMARY"
