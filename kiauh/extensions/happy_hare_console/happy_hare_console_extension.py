@@ -9,14 +9,18 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from pathlib import Path
 from subprocess import CalledProcessError, run
 from tempfile import TemporaryDirectory
 
 from components.moonraker.moonraker import Moonraker
+from core.constants import NGINX_SITES_AVAILABLE
 from core.logger import Logger
 from extensions.base_extension import BaseExtension
+from extensions.nginx_site import NginxSite
 from utils.git_utils import GitException, git_clone_wrapper
 from utils.input_utils import get_confirm, get_number_input
 from utils.instance_utils import get_instances
@@ -24,7 +28,32 @@ from utils.instance_utils import get_instances
 UPDATE_SECTION = "[update_manager happy-hare-console]"
 
 
-class HappyHareConsoleExtension(BaseExtension):
+class HappyHareConsoleExtension(NginxSite, BaseExtension):
+    site = NGINX_SITES_AVAILABLE / "happy-hare-console"
+    default_port = 8090
+
+    def port_changed(self, old: int, new: int) -> None:
+        try:
+            instance = self._select_moonraker(remove=True)
+            if not instance:
+                return
+            nav = instance.cfg_file.parent / ".theme/navi.json"
+            if not nav.is_file():
+                return
+            entries = json.loads(nav.read_text())
+            if isinstance(entries, list):
+                for item in entries:
+                    if isinstance(item, dict) and item.get("title") == "Happy Hare":
+                        href = item.get("href")
+                        if isinstance(href, str) and re.fullmatch(
+                            rf"https?://[^/]+:{old}/?", href
+                        ):
+                            item["href"] = href.replace(f":{old}", f":{new}")
+                            nav.write_text(json.dumps(entries, indent=2) + "\n")
+                            return
+        except (ValueError, OSError) as exc:
+            Logger.print_warn(f"Could not refresh the Mainsail navigation link: {exc}")
+
     def install_extension(self, **kwargs) -> None:
         self._run_installer(remove=False)
 
@@ -50,13 +79,19 @@ class HappyHareConsoleExtension(BaseExtension):
                 options.extend(["-m", str(instance.port or 7125)])
                 Logger.print_info(f"Using {instance.cfg_file}")
 
+            if not remove:
+                port = self.select_port(self.current_port())
+                if port is None:
+                    return
+                options.extend(["-p", str(port)])
+
             # Keep source separate from the web root managed by Moonraker.
             # The installer prompts before sudo and prints the actual site URL.
             with TemporaryDirectory() as tmp:
                 checkout = Path(tmp) / "Happy-Hare-Console"
                 git_clone_wrapper(self.metadata["repo"] + ".git", checkout)
                 run(["sh", "install.sh", *options], cwd=checkout, env=env, check=True)
-        except (GitException, CalledProcessError, OSError) as exc:
+        except (GitException, CalledProcessError, OSError, ValueError) as exc:
             Logger.print_error(f"Happy Hare Console installer failed:\n{exc}")
 
     @staticmethod
