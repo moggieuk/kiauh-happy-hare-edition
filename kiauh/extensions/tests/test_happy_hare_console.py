@@ -44,9 +44,10 @@ def extension(monkeypatch, tmp_path):
 def test_install_selected_printer(extension, monkeypatch):
     ext, printers = extension
     monkeypatch.setattr(console, "get_number_input", lambda *a, **kw: 2)
+    monkeypatch.setattr(ext, "select_port", lambda current: 8092)
     ext.install_extension()
     args, kwargs = console.run.call_args
-    assert args[0] == ["sh", "install.sh", "-m", "7126"]
+    assert args[0] == ["sh", "install.sh", "-m", "7126", "-p", "8092"]
     assert kwargs["env"]["MOONRAKER_CONF"] == str(printers[1].cfg_file)
     assert kwargs["env"]["MOONRAKER_SERVICE"] == "moonraker-2"
     assert not kwargs["cwd"].exists()
@@ -77,3 +78,22 @@ def test_missing_moonraker(extension):
     printers.clear()
     ext.install_extension()
     console.git_clone_wrapper.assert_not_called()
+
+
+def test_port_menu_and_navigation(extension, tmp_path, capsys):
+    from extensions.extensions_menu import ExtensionSubmenu
+
+    ext, printers = extension
+    ext.site = tmp_path / "console"
+    ext.site.write_text("listen 8090;")
+    menu = ExtensionSubmenu(ext)
+    menu.print_menu()
+    assert "3) Reconfigure Listen Port (Current: 8090)" in capsys.readouterr().out
+    assert menu.options["3"].method == ext.change_listen_port
+    cfg = printers[0].cfg_file
+    cfg.write_text(console.UPDATE_SECTION)
+    nav = cfg.parent / ".theme/navi.json"
+    nav.parent.mkdir()
+    nav.write_text('[{"title":"Happy Hare","href":"http://printer:8090"}]')
+    ext.port_changed(8090, 8123)
+    assert "http://printer:8123" in nav.read_text()
