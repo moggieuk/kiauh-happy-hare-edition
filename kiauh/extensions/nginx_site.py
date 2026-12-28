@@ -10,8 +10,11 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from subprocess import CalledProcessError, run
+from typing import Iterator
+from uuid import uuid4
 
 from components.webui_client.client_dialogs import print_client_port_select_dialog
 from core.constants import NGINX_CONFD, NGINX_SITES_ENABLED
@@ -21,6 +24,30 @@ from utils.input_utils import get_number_input
 LISTEN = re.compile(
     r"^(?P<prefix>[ \t]*listen[ \t]+(?:[^\s;]+:)?)(?P<port>\d+)(?=[\s;])", re.MULTILINE
 )
+
+
+def has_default_site() -> bool:
+    default = NGINX_SITES_ENABLED / "default"
+    return default.is_symlink() or default.is_file()
+
+
+@contextmanager
+def disable_default_site() -> Iterator[None]:
+    """Keep the enabled entry outside the nginx include glob until reload succeeds."""
+    if not has_default_site():
+        yield
+        return
+
+    default = NGINX_SITES_ENABLED / "default"
+    backup = NGINX_SITES_ENABLED.parent / f".kiauh-default-{uuid4().hex}"
+    run(["sudo", "mv", default, backup], check=True)
+    try:
+        yield
+    except BaseException:
+        run(["sudo", "mv", backup, default], check=True)
+        raise
+    else:
+        run(["sudo", "rm", "-f", backup], check=True)
 
 
 class NginxSite:
@@ -46,6 +73,8 @@ class NginxSite:
             *NGINX_CONFD.glob("*.conf"),
             NGINX_CONFD.parent / "nginx.conf",
         ]:
+            if path == NGINX_SITES_ENABLED / "default":
+                continue
             if path.is_file() and path.resolve() != self.site.resolve():
                 used.update(int(m["port"]) for m in LISTEN.finditer(path.read_text()))
         default = current or self.default_port
@@ -85,13 +114,14 @@ class NginxSite:
     def _apply_port(self, port: int) -> None:
         original = self.site.read_text()
         updated = LISTEN.sub(lambda m: m["prefix"] + str(port), original)
-        try:
-            self._write_site(updated)
-            run(["sudo", "nginx", "-t"], check=True)
-            run(["sudo", "systemctl", "reload", "nginx"], check=True)
-        except (CalledProcessError, OSError):
-            self._write_site(original)
-            raise
+        with disable_default_site():
+            try:
+                self._write_site(updated)
+                run(["sudo", "nginx", "-t"], check=True)
+                run(["sudo", "systemctl", "reload", "nginx"], check=True)
+            except (CalledProcessError, OSError):
+                self._write_site(original)
+                raise
         Logger.print_ok(f"{self.metadata['display_name']} now listens on port {port}.")
 
     def _write_site(self, content: str) -> None:

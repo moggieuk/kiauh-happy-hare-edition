@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from extensions import nginx_site
 from extensions.extensions_menu import ExtensionsMenu
 
 from kiauh.extensions.happy_hare_console import happy_hare_console_extension as console
@@ -20,6 +21,8 @@ from kiauh.extensions.happy_hare_console import happy_hare_console_extension as 
 
 @pytest.fixture
 def extension(monkeypatch, tmp_path):
+    monkeypatch.setattr(nginx_site, "NGINX_SITES_ENABLED", tmp_path / "enabled")
+    monkeypatch.setattr(nginx_site, "NGINX_CONFD", tmp_path / "conf.d")
     ext = ExtensionsMenu().extensions["18"]
     assert ext.metadata["display_name"] == "Happy Hare Console"
     assert not ext.metadata["updates"]
@@ -118,3 +121,36 @@ def test_cancel_or_unchanged_port_skips_installer(
     ext.change_listen_port()
     console.git_clone_wrapper.assert_not_called()
     console.run.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["cancel", "install", "reconfigure"])
+def test_console_default_site(extension, monkeypatch, tmp_path, action):
+    ext, printers = extension
+    printers[0].cfg_file.write_text(console.UPDATE_SECTION)
+    ext.site = tmp_path / "console"
+    default = nginx_site.NGINX_SITES_ENABLED / "default"
+    default.parent.mkdir()
+    default.write_text("listen 80;")
+    monkeypatch.setattr("builtins.input", lambda _: "80")
+    monkeypatch.setattr(console, "get_confirm", Mock(return_value=action != "cancel"))
+
+    def command(args, check):
+        if args[1] == "mv":
+            args[2].rename(args[3])
+        elif args[1] == "rm":
+            args[-1].unlink()
+
+    def installer(args, **kwargs):
+        assert not default.exists()
+        assert "-y" in args and args[args.index("-p") + 1] == "80"
+        ext.site.write_text("listen 80;")
+
+    monkeypatch.setattr(nginx_site, "run", command)
+    console.run.side_effect = installer
+    if action == "reconfigure":
+        ext.site.write_text("listen 8090;")
+        ext.change_listen_port()
+    else:
+        ext.install_extension()
+    assert default.exists() == (action == "cancel")
+    assert console.run.call_count == (0 if action == "cancel" else 1)

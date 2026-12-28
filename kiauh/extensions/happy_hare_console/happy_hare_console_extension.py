@@ -18,7 +18,7 @@ from components.moonraker.moonraker import Moonraker
 from core.constants import NGINX_SITES_AVAILABLE
 from core.logger import Logger
 from extensions.base_extension import BaseExtension
-from extensions.nginx_site import NginxSite
+from extensions.nginx_site import NginxSite, disable_default_site, has_default_site
 from utils.git_utils import GitException, git_clone_wrapper
 from utils.input_utils import get_confirm, get_number_input
 from utils.instance_utils import get_instances
@@ -74,7 +74,25 @@ class HappyHareConsoleExtension(NginxSite, BaseExtension):
             with TemporaryDirectory() as tmp:
                 checkout = Path(tmp) / "Happy-Hare-Console"
                 git_clone_wrapper(self.metadata["repo"] + ".git", checkout)
-                run(["sh", "install.sh", *options], cwd=checkout, env=env, check=True)
+                command = ["sh", "install.sh", *options]
+                if remove or not has_default_site():
+                    run(command, cwd=checkout, env=env, check=True)
+                    return
+
+                # install.sh checks nginx ports before asking for confirmation.
+                # Confirm here first so cancellation leaves the default site enabled.
+                if reconfigure_port is None:
+                    if not get_confirm(
+                        "Disable the default nginx site, install the Console and reload services?",
+                        default_choice=False,
+                        allow_go_back=True,
+                    ):
+                        return
+                    command.insert(2, "-y")
+                with disable_default_site():
+                    run(command, cwd=checkout, env=env, check=True)
+                    if not self.site.is_file():
+                        raise OSError("Console installer did not create the nginx site")
         except (GitException, CalledProcessError, OSError, ValueError) as exc:
             Logger.print_error(f"Happy Hare Console installer failed:\n{exc}")
 
