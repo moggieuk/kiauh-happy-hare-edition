@@ -344,7 +344,6 @@ def create_nginx_cfg(
     display_name: str,
     cfg_name: str,
     template_src: Path,
-    remove_default: bool = True,
     **kwargs,
 ) -> None:
     from utils.sys_utils import set_nginx_permissions
@@ -354,8 +353,7 @@ def create_nginx_cfg(
 
         source = NGINX_SITES_AVAILABLE.joinpath(cfg_name)
         target = NGINX_SITES_ENABLED.joinpath(cfg_name)
-        if remove_default:
-            remove_with_sudo(Path("/etc/nginx/sites-enabled/default"))
+        remove_with_sudo(Path("/etc/nginx/sites-enabled/default"))
         generate_nginx_cfg_from_template(cfg_name, template_src=template_src, **kwargs)
         create_symlink(source, target, True)
         set_nginx_permissions()

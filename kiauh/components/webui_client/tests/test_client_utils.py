@@ -410,3 +410,22 @@ class TestGetExistingClients:
         )
 
         assert get_existing_clients() == []
+
+
+@pytest.mark.parametrize("name", ["mainsail", "fluidd"])
+def test_edition_disables_only_default_site(monkeypatch, tmp_path, name):
+    removed = []
+    linked = []
+    monkeypatch.setattr(client_utils, "remove_with_sudo", removed.append)
+    monkeypatch.setattr(
+        client_utils, "generate_nginx_cfg_from_template", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        client_utils, "create_symlink", lambda src, dst, sudo: linked.append(dst)
+    )
+    monkeypatch.setattr("utils.sys_utils.set_nginx_permissions", lambda: None)
+
+    edition = f"{name}-happy-hare-edition"
+    client_utils.create_nginx_cfg(name, edition, tmp_path)
+    assert removed == [Path("/etc/nginx/sites-enabled/default")]
+    assert linked == [Path("/etc/nginx/sites-enabled") / edition]

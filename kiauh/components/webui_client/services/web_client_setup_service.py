@@ -160,7 +160,6 @@ class WebClientSetupService:
                 display_name=self.client.display_name,
                 cfg_name=self.client.name,
                 template_src=MODULE_PATH.joinpath("assets/nginx_cfg"),
-                remove_default=self.name == self.client.name,
                 PORT=resolved_port,
                 ROOT_DIR=self.client.client_dir,
                 NAME=self.client.name,
