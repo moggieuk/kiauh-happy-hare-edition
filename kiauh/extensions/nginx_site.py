@@ -78,21 +78,21 @@ class NginxSite:
             port = self.select_port(current)
             if port is None or port == current:
                 return
-            original = self.site.read_text()
-            updated = LISTEN.sub(lambda m: m["prefix"] + str(port), original)
-            try:
-                self._write_site(updated)
-                run(["sudo", "nginx", "-t"], check=True)
-                run(["sudo", "systemctl", "reload", "nginx"], check=True)
-            except (CalledProcessError, OSError):
-                self._write_site(original)
-                raise
-            Logger.print_ok(
-                f"{self.metadata['display_name']} now listens on port {port}."
-            )
-            self.port_changed(current, port)
+            self._apply_port(port)
         except (CalledProcessError, OSError, ValueError) as exc:
             Logger.print_error(f"Port reconfiguration failed: {exc}")
+
+    def _apply_port(self, port: int) -> None:
+        original = self.site.read_text()
+        updated = LISTEN.sub(lambda m: m["prefix"] + str(port), original)
+        try:
+            self._write_site(updated)
+            run(["sudo", "nginx", "-t"], check=True)
+            run(["sudo", "systemctl", "reload", "nginx"], check=True)
+        except (CalledProcessError, OSError):
+            self._write_site(original)
+            raise
+        Logger.print_ok(f"{self.metadata['display_name']} now listens on port {port}.")
 
     def _write_site(self, content: str) -> None:
         run(
@@ -102,6 +102,3 @@ class NginxSite:
             capture_output=True,
             check=True,
         )
-
-    def port_changed(self, old: int, new: int) -> None:
-        """Refresh links maintained by the extension, if any."""

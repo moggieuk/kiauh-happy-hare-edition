@@ -80,7 +80,9 @@ def test_missing_moonraker(extension):
     console.git_clone_wrapper.assert_not_called()
 
 
-def test_port_menu_and_navigation(extension, tmp_path, capsys):
+def test_port_menu_runs_installer_for_registered_printer(
+    extension, tmp_path, capsys, monkeypatch
+):
     from extensions.extensions_menu import ExtensionSubmenu
 
     ext, printers = extension
@@ -90,10 +92,29 @@ def test_port_menu_and_navigation(extension, tmp_path, capsys):
     menu.print_menu()
     assert "3) Reconfigure Listen Port (Current: 8090)" in capsys.readouterr().out
     assert menu.options["3"].method == ext.change_listen_port
-    cfg = printers[0].cfg_file
+    cfg = printers[1].cfg_file
     cfg.write_text(console.UPDATE_SECTION)
-    nav = cfg.parent / ".theme/navi.json"
-    nav.parent.mkdir()
-    nav.write_text('[{"title":"Happy Hare","href":"http://printer:8090"}]')
-    ext.port_changed(8090, 8123)
-    assert "http://printer:8123" in nav.read_text()
+    select = Mock(return_value=8123)
+    monkeypatch.setattr(ext, "select_port", select)
+    menu.options["3"].method()
+    select.assert_called_once_with(8090)
+    console.run.assert_called_once()
+    args, kwargs = console.run.call_args
+    assert args[0] == ["sh", "install.sh", "-y", "-p", "8123", "-m", "7126"]
+    assert kwargs["env"]["MOONRAKER_CONF"] == str(cfg)
+    assert kwargs["env"]["MOONRAKER_SERVICE"] == "moonraker-2"
+    assert ext.site.read_text() == "listen 8090;"
+
+
+@pytest.mark.parametrize("port", [None, 8090])
+def test_cancel_or_unchanged_port_skips_installer(
+    extension, tmp_path, monkeypatch, port
+):
+    ext, printers = extension
+    printers[0].cfg_file.write_text(console.UPDATE_SECTION)
+    ext.site = tmp_path / "console"
+    ext.site.write_text("listen 8090;")
+    monkeypatch.setattr(ext, "select_port", lambda current: port)
+    ext.change_listen_port()
+    console.git_clone_wrapper.assert_not_called()
+    console.run.assert_not_called()
