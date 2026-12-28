@@ -1,0 +1,14 @@
+{
+    "metadata": {
+        "index": 21,
+        "module": "edition",
+        "maintained_by": "moggieuk",
+        "display_name": "KlipperScreen Happy Hare Edition",
+        "description": [
+            "Requires a working KlipperScreen and Happy Hare. Install switches the existing service to a separate checkout and configures Moonraker updates.",
+            "Remove restores the original installation and keeps the fork on disk."
+        ],
+        "repo": "https://github.com/moggieuk/KlipperScreen-Happy-Hare-Edition",
+        "updates": false
+    }
+}
